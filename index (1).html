@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nagar Nigam Chatori Stall — Allotment & Booking</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <style>
+    body { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+  <!--
+    Nagar Nigam Chatori Stall Web App
+    - Allotment Fee: Rs. 5,000
+    - Security Deposit: Rs. 2,00,000 (2 Lakh)
+    - Supabase Table: stalls
+    - Supabase Bucket: kyc-documents
+  -->
+
+  <header class="bg-slate-900 border-b border-slate-800 sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-xl md:text-2xl font-bold text-amber-400">Nagar Nigam Chatori Stall</h1>
+        <p class="text-xs text-slate-400">Stall Allotment Portal • Allotment Fee ₹5,000 • Security Deposit ₹2,00,000</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button onclick="openConfigModal()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium border border-slate-700">
+          Keys & Config
+        </button>
+        <button onclick="switchView('user')" id="btn-user-view" class="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-semibold">
+          Stalls Grid
+        </button>
+        <button onclick="switchView('admin')" id="btn-admin-view" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium border border-slate-700">
+          Admin (/admin)
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-6 space-y-6">
+    <!-- Top Banner -->
+    <section class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+        <p class="text-xs uppercase tracking-wider text-slate-400">Total Stalls</p>
+        <p id="stat-total" class="text-3xl font-bold text-white mt-1">25</p>
+      </div>
+      <div class="bg-slate-900 border border-red-900/60 rounded-2xl p-4">
+        <p class="text-xs uppercase tracking-wider text-red-400">Booked Stalls</p>
+        <p id="stat-booked" class="text-3xl font-bold text-red-400 mt-1">17</p>
+      </div>
+      <div class="bg-slate-900 border border-emerald-900/60 rounded-2xl p-4">
+        <p class="text-xs uppercase tracking-wider text-emerald-400">Available Stalls</p>
+        <p id="stat-available" class="text-3xl font-bold text-emerald-400 mt-1">8</p>
+      </div>
+    </section>
+
+    <!-- Fee Info Banner -->
+    <section class="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
+      <div class="text-sm text-amber-200 space-y-1">
+        <p><span class="font-semibold">Allotment Fee:</span> ₹5,000 &nbsp;|&nbsp; <span class="font-semibold">Security Deposit:</span> ₹2,00,000 (2 Lakh)</p>
+        <p class="text-xs text-amber-300/80">Total Payable Amount: <span id="total-payable-display" class="font-bold">₹2,05,000</span> (Allotment Fee ₹5,000 + Security Deposit ₹2,00,000)</p>
+      </div>
+      <div class="flex items-center gap-2 text-xs">
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span> Available
+        </span>
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-500/20 text-red-300 border border-red-500/40">
+          <span class="w-2.5 h-2.5 rounded-full bg-red-400"></span> Booked
+        </span>
+      </div>
+    </section>
+
+    <!-- User View: 25-Stall Grid + Status Check -->
+    <section id="user-section" class="space-y-6">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h2 class="text-lg font-semibold">25-Stall Availability Grid</h2>
+          <span id="connection-badge" class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-300">
+            Local / Demo Mode (Add Supabase keys in Keys & Config)
+          </span>
+        </div>
+        <div id="stalls-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3"></div>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+        <h3 class="text-base font-semibold mb-3">Quick Status Lookup (By Stall Number or Mobile)</h3>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input id="lookup-input" type="text" placeholder="Enter Stall No. (e.g. 1 to 25) or 10-digit Mobile"
+            class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-amber-400" />
+          <button onclick="checkStallStatus()" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm">
+            Check Status
+          </button>
+        </div>
+        <div id="lookup-result" class="mt-3 text-sm text-slate-300"></div>
+      </div>
+    </section>
+
+    <!-- Admin View (/admin) -->
+    <section id="admin-section" class="hidden space-y-5">
+      <div id="admin-login-card" class="max-w-md mx-auto bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
+        <h2 class="text-lg font-bold text-amber-400">Admin Panel Login (/admin)</h2>
+        <p class="text-xs text-slate-400">Authorized officials only.</p>
+        <input id="admin-passcode" type="password" placeholder="Enter Admin Passcode"
+          class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-amber-400" />
+        <button onclick="loginAdmin()" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm">
+          Unlock Admin Panel
+        </button>
+        <p id="admin-login-error" class="text-xs text-red-400"></p>
+      </div>
+
+      <div id="admin-dashboard-card" class="hidden bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-lg font-bold text-amber-400">Admin Stall & KYC Management</h2>
+            <p class="text-xs text-slate-400">Approve, Reject, or Reset stalls and verify uploaded Aadhaar, FSSAI & SSI documents.</p>
+          </div>
+          <button onclick="logoutAdmin()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs border border-slate-700">
+            Lock Admin
+          </button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs sm:text-sm">
+            <thead>
+              <tr class="border-b border-slate-800 text-slate-400">
+                <th class="py-2.5 px-2">Stall</th>
+                <th class="py-2.5 px-2">Status</th>
+                <th class="py-2.5 px-2">Applicant</th>
+                <th class="py-2.5 px-2">KYC Docs</th>
+                <th class="py-2.5 px-2">Payment</th>
+                <th class="py-2.5 px-2">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="admin-table-body" class="divide-y divide-slate-800/80"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Auth + Allotment Application Modal -->
+  <div id="booking-modal" class="fixed inset-0 bg-black/75 hidden items-center justify-center p-4 z-50 overflow-y-auto">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-6 space-y-4 my-8">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h3 id="modal-title" class="text-lg font-bold text-amber-400">Stall Allotment Application</h3>
+        <button onclick="closeBookingModal()" class="text-slate-400 hover:text-white text-xl leading-none">&times;</button>
+      </div>
+
+      <!-- Step 1: Login / Signup -->
+      <div id="step-auth" class="space-y-3">
+        <p class="text-xs text-slate-400">Step 1 of 2: Applicant Login / Quick Registration</p>
+        <div>
+          <label class="block text-xs text-slate-300 mb-1">Email or Applicant ID</label>
+          <input id="auth-email" type="email" placeholder="applicant@example.com"
+            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-300 mb-1">Password / Access PIN</label>
+          <input id="auth-password" type="password" placeholder="Enter PIN or password"
+            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+        </div>
+        <button onclick="proceedToApplicationForm()" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm">
+          Continue to Allotment Form &rarr;
+        </button>
+      </div>
+
+      <!-- Step 2: Application Form + KYC + Payment -->
+      <form id="step-form" onsubmit="handleBookingAndPayment(event)" class="hidden space-y-3">
+        <p class="text-xs text-emerald-400">Step 2 of 2: Allotment Application, KYC & Payment</p>
+
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs space-y-1">
+          <div class="flex justify-between"><span class="text-slate-400">Allotment Fee:</span><span>₹5,000</span></div>
+          <div class="flex justify-between"><span class="text-slate-400">Security Deposit:</span><span>₹2,00,000</span></div>
+          <div class="flex justify-between font-bold text-amber-400 border-t border-slate-800 pt-1">
+            <span>Total Amount Payable:</span><span>₹2,05,000</span>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs text-slate-300 mb-1">Full Name *</label>
+          <input id="app-name" type="text" required placeholder="Enter full name"
+            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-300 mb-1">Full Address *</label>
+          <textarea id="app-address" rows="2" required placeholder="House/Street, Locality, City, PIN"
+            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm"></textarea>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-300 mb-1">Mobile Number *</label>
+          <input id="app-phone" type="tel" required pattern="[0-9]{10}" placeholder="10-digit mobile number"
+            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+        </div>
+
+        <div class="grid grid-cols-1 gap-2.5 pt-1">
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Aadhaar Card Upload *</label>
+            <input id="doc-aadhaar" type="file" required accept=".pdf,.jpg,.jpeg,.png"
+              class="w-full text-xs text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-slate-800 file:text-amber-300" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">FSSAI Certificate Upload *</label>
+            <input id="doc-fssai" type="file" required accept=".pdf,.jpg,.jpeg,.png"
+              class="w-full text-xs text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-slate-800 file:text-amber-300" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">SSI / Udyam Certificate Upload *</label>
+            <input id="doc-ssi" type="file" required accept=".pdf,.jpg,.jpeg,.png"
+              class="w-full text-xs text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-slate-800 file:text-amber-300" />
+          </div>
+        </div>
+
+        <p id="booking-status-msg" class="text-xs text-amber-300"></p>
+
+        <div class="flex gap-2 pt-2">
+          <button type="button" onclick="backToAuthStep()" class="px-3 py-2 rounded-xl bg-slate-800 text-xs">
+            &larr; Back
+          </button>
+          <button type="submit" id="pay-submit-btn" class="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm">
+            Pay ₹2,05,000 & Book Stall
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Keys & Config Modal -->
+  <div id="config-modal" class="fixed inset-0 bg-black/75 hidden items-center justify-center p-4 z-50">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-6 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h3 class="text-base font-bold text-amber-400">Supabase & Razorpay Configuration</h3>
+        <button onclick="closeConfigModal()" class="text-slate-400 hover:text-white text-xl leading-none">&times;</button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block text-slate-300 mb-1">Supabase Project URL</label>
+          <input id="cfg-sb-url" type="text" placeholder="https://xxxx.supabase.co"
+            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-slate-300 mb-1">Supabase Publishable / Anon Key</label>
+          <input id="cfg-sb-key" type="text" placeholder="sb_publishable_... or eyJ..."
+            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-slate-300 mb-1">Razorpay Key ID (Optional for Demo)</label>
+          <input id="cfg-rzp-key" type="text" placeholder="rzp_test_..."
+            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeConfigModal()" class="px-3 py-2 rounded-xl bg-slate-800 text-xs">Cancel</button>
+        <button onclick="saveConfig()" class="px-4 py-2 rounded-xl bg-amber-500 text-slate-950 font-semibold text-xs">Save Config</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const ALLOTMENT_FEE = 5000;
+    const SECURITY_DEPOSIT = 200000; // Rs. 2,00,000
+    const TOTAL_PAYABLE_INR = ALLOTMENT_FEE + SECURITY_DEPOSIT; // Rs. 2,05,000
+    const TOTAL_PAYABLE_PAISE = TOTAL_PAYABLE_INR * 100;
+    const STORAGE_BUCKET = "kyc-documents";
+    const STALLS_TABLE = "stalls";
+    const ADMIN_PASSCODE = "NN@Chatori#2026";
+
+    const DEFAULT_CONFIG = {
+      supabaseUrl: "",
+      supabaseKey: "",
+      razorpayKey: ""
+    };
+
+    function loadConfig() {
+      try {
+        return { ...DEFAULT_CONFIG, ...JSON.parse(localStorage.getItem("nn_chatori_cfg") || "{}") };
+      } catch {
+        return { ...DEFAULT_CONFIG };
+      }
+    }
+
+    let appConfig = loadConfig();
+    let supabaseClient = null;
+    let selectedStallNumber = null;
+    let stallsState = [];
+
+    function initSupabase() {
+      if (appConfig.supabaseUrl && appConfig.supabaseKey && window.supabase) {
+        supabaseClient = window.supabase.createClient(appConfig.supabaseUrl, appConfig.supabaseKey);
+        document.getElementById("connection-badge").textContent = "Connected to Supabase";
+        document.getElementById("connection-badge").className = "text-xs px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40";
+      } else {
+        supabaseClient = null;
+        document.getElementById("connection-badge").textContent = "Local / Demo Mode (Add Supabase keys in Keys & Config)";
+        document.getElementById("connection-badge").className = "text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-300";
+      }
+    }
+
+    function createDefault25Stalls() {
+      const bookedSet = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+      const list = [];
+      for (let i = 1; i <= 25; i++) {
+        const isBooked = bookedSet.has(i);
+        list.push({
+          stall_number: i,
+          status: isBooked ? "BOOKED" : "AVAILABLE",
+          allotment_fee: ALLOTMENT_FEE,
+          security_deposit: SECURITY_DEPOSIT,
+          applicant_name: isBooked ? `Allottee #${i}` : "",
+          address: isBooked ? "Nagar Nigam Zone, City" : "",
+          phone: isBooked ? "9800000000" : "",
+          applicant_email: "",
+          aadhaar_url: "",
+          fssai_url: "",
+          ssi_url: "",
+          payment_id: isBooked ? `DEMO-PAY-${1000 + i}` : "",
+          payment_status: isBooked ? "PAID" : "PENDING",
+          amount_paid: isBooked ? TOTAL_PAYABLE_INR : 0
+        });
+      }
+      return list;
+    }
+
+    async function loadStalls() {
+      if (supabaseClient) {
+        const { data, error } = await supabaseClient
+          .from(STALLS_TABLE)
+          .select("*")
+          .order("stall_number", { ascending: true });
+
+        if (!error && Array.isArray(data) && data.length > 0) {
+          stallsState = data.map(row => ({
+            ...row,
+            stall_number: Number(row.stall_number),
+            status: (row.status || "AVAILABLE").toUpperCase() === "BOOKED" ? "BOOKED" : "AVAILABLE"
+          }));
+          renderAll();
+          return;
+        }
+      }
+
+      const saved = localStorage.getItem("nn_chatori_stalls_v1");
+      if (saved) {
+        try {
+          stallsState = JSON.parse(saved);
+        } catch {
+          stallsState = createDefault25Stalls();
+        }
+      } else {
+        stallsState = createDefault25Stalls();
+        localStorage.setItem("nn_chatori_stalls_v1", JSON.stringify(stallsState));
+      }
+      renderAll();
+    }
+
+    function saveLocalStalls() {
+      localStorage.setItem("nn_chatori_stalls_v1", JSON.stringify(stallsState));
+    }
+
+    function renderAll() {
+      const total = stallsState.length;
+      const booked = stallsState.filter(s => s.status === "BOOKED").length;
+      const available = total - booked;
+
+      document.getElementById("stat-total").textContent = total;
+      document.getElementById("stat-booked").textContent = booked;
+      document.getElementById("stat-available").textContent = available;
+
+      const grid = document.getElementById("stalls-grid");
+      grid.innerHTML = "";
+
+      stallsState.forEach(stall => {
+        const isBooked = stall.status === "BOOKED";
+        const card = document.createElement("button");
+        card.type = "button";
+        card.onclick = () => onStallClick(stall);
+        card.className = isBooked
+          ? "text-left p-4 rounded-2xl bg-red-950/60 border border-red-500/50 hover:border-red-400 transition cursor-pointer"
+          : "text-left p-4 rounded-2xl bg-emerald-950/60 border border-emerald-500/50 hover:border-emerald-300 transition cursor-pointer";
+
+        card.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-bold text-white">Stall #${stall.stall_number}</span>
+            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${isBooked ? "bg-red-500/20 text-red-300" : "bg-emerald-500/20 text-emerald-300"}">
+              ${isBooked ? "BOOKED" : "AVAILABLE"}
+            </span>
+          </div>
+          <p class="text-[11px] text-slate-300 mt-2">Deposit: ₹2,00,000</p>
+          <p class="text-[11px] text-slate-400">Allotment Fee: ₹5,000</p>
+          <p class="text-[11px] mt-1 ${isBooked ? "text-red-300" : "text-emerald-300 font-medium"}">
+            ${isBooked ? (stall.applicant_name || "Allotted") : "Click to Apply"}
+          </p>
+        `;
+        grid.appendChild(card);
+      });
+
+      renderAdminTable();
+    }
+
+    function onStallClick(stall) {
+      if (stall.status === "BOOKED") {
+        alert(`Stall #${stall.stall_number} is currently BOOKED${stall.applicant_name ? " by " + stall.applicant_name : ""}.`);
+        return;
+      }
+      selectedStallNumber = stall.stall_number;
+      document.getElementById("modal-title").textContent = `Stall #${stall.stall_number} — Allotment Application`;
+      document.getElementById("step-auth").classList.remove("hidden");
+      document.getElementById("step-form").classList.add("hidden");
+      document.getElementById("booking-status-msg").textContent = "";
+      document.getElementById("booking-modal").classList.remove("hidden");
+      document.getElementById("booking-modal").classList.add("flex");
+    }
+
+    function closeBookingModal() {
+      document.getElementById("booking-modal").classList.add("hidden");
+      document.getElementById("booking-modal").classList.remove("flex");
+    }
+
+    function proceedToApplicationForm() {
+      const email = document.getElementById("auth-email").value.trim();
+      const pass = document.getElementById("auth-password").value.trim();
+      if (!email || !pass) {
+        alert("Please enter email/ID and password/PIN to continue.");
+        return;
+      }
+      document.getElementById("step-auth").classList.add("hidden");
+      document.getElementById("step-form").classList.remove("hidden");
+    }
+
+    function backToAuthStep() {
+      document.getElementById("step-form").classList.add("hidden");
+      document.getElementById("step-auth").classList.remove("hidden");
+    }
+
+    async function uploadKycFile(file, docType, stallNo) {
+      if (!file) return "";
+      const safeName = `${Date.now()}-${docType}-${file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+      const path = `stall-${stallNo}/${safeName}`;
+
+      if (supabaseClient) {
+        const { error } = await supabaseClient.storage
+          .from(STORAGE_BUCKET)
+          .upload(path, file, { upsert: true });
+        if (!error) {
+          const { data } = supabaseClient.storage.from(STORAGE_BUCKET).getPublicUrl(path);
+          return data?.publicUrl || path;
+        }
+      }
+      return `local-kyc://${path}`;
+    }
+
+    function triggerRazorpayOrDemoPayment(applicantName, phone, email) {
+      return new Promise((resolve, reject) => {
+        if (appConfig.razorpayKey && window.Razorpay) {
+          const rzp = new window.Razorpay({
+            key: appConfig.razorpayKey,
+            amount: TOTAL_PAYABLE_PAISE,
+            currency: "INR",
+            name: "Nagar Nigam Chatori Stall",
+            description: `Stall #${selectedStallNumber} — Allotment Fee ₹5,000 + Security Deposit ₹2,00,000`,
+            prefill: {
+              name: applicantName,
+              email: email || "applicant@example.com",
+              contact: phone
+            },
+            theme: { color: "#f59e0b" },
+            handler: function (response) {
+              resolve(response.razorpay_payment_id || `RZP_${Date.now()}`);
+            },
+            modal: {
+              ondismiss: function () {
+                reject(new Error("Payment cancelled by user."));
+              }
+            }
+          });
+          rzp.open();
+        } else {
+          const ok = confirm(
+            `Confirm Payment of ₹2,05,000 for Stall #${selectedStallNumber}?
+` +
+            `• Allotment Fee: ₹5,000
+` +
+            `• Security Deposit: ₹2,00,000`
+          );
+          if (ok) {
+            resolve(`DEMO_RZP_${Date.now()}`);
+          } else {
+            reject(new Error("Payment was not completed."));
+          }
+        }
+      });
+    }
+
+    async function handleBookingAndPayment(e) {
+      e.preventDefault();
+      const btn = document.getElementById("pay-submit-btn");
+      const statusMsg = document.getElementById("booking-status-msg");
+
+      const name = document.getElementById("app-name").value.trim();
+      const address = document.getElementById("app-address").value.trim();
+      const phone = document.getElementById("app-phone").value.trim();
+      const email = document.getElementById("auth-email").value.trim();
+
+      const aadhaarFile = document.getElementById("doc-aadhaar").files[0];
+      const fssaiFile = document.getElementById("doc-fssai").files[0];
+      const ssiFile = document.getElementById("doc-ssi").files[0];
+
+      try {
+        btn.disabled = true;
+        statusMsg.textContent = "Processing payment of ₹2,05,000...";
+        const paymentId = await triggerRazorpayOrDemoPayment(name, phone, email);
+
+        statusMsg.textContent = "Uploading Aadhaar, FSSAI & SSI documents...";
+        const [aadhaarUrl, fssaiUrl, ssiUrl] = await Promise.all([
+          uploadKycFile(aadhaarFile, "aadhaar", selectedStallNumber),
+          uploadKycFile(fssaiFile, "fssai", selectedStallNumber),
+          uploadKycFile(ssiFile, "ssi", selectedStallNumber)
+        ]);
+
+        const updatedRecord = {
+          stall_number: selectedStallNumber,
+          status: "BOOKED",
+          allotment_fee: ALLOTMENT_FEE,
+          security_deposit: SECURITY_DEPOSIT,
+          amount_paid: TOTAL_PAYABLE_INR,
+          applicant_name: name,
+          address: address,
+          phone: phone,
+          applicant_email: email,
+          aadhaar_url: aadhaarUrl,
+          fssai_url: fssaiUrl,
+          ssi_url: ssiUrl,
+          payment_id: paymentId,
+          payment_status: "PAID"
+        };
+
+        if (supabaseClient) {
+          const { error } = await supabaseClient
+            .from(STALLS_TABLE)
+            .update(updatedRecord)
+            .eq("stall_number", selectedStallNumber);
+
+          if (error) {
+            await supabaseClient.from(STALLS_TABLE).upsert(updatedRecord, { onConflict: "stall_number" });
+          }
+        }
+
+        stallsState = stallsState.map(s =>
+          Number(s.stall_number) === Number(selectedStallNumber) ? { ...s, ...updatedRecord } : s
+        );
+        saveLocalStalls();
+        renderAll();
+        closeBookingModal();
+        alert(`Success! Stall #${selectedStallNumber} is now BOOKED. Payment ID: ${paymentId}`);
+      } catch (err) {
+        statusMsg.textContent = err.message || "Something went wrong.";
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function checkStallStatus() {
+      const q = document.getElementById("lookup-input").value.trim().toLowerCase();
+      const out = document.getElementById("lookup-result");
+      if (!q) {
+        out.textContent = "Please enter a stall number (1-25) or mobile number.";
+        return;
+      }
+      const match = stallsState.find(
+        s => String(s.stall_number) === q.replace("#", "") || (s.phone && s.phone.toLowerCase().includes(q))
+      );
+      if (!match) {
+        out.innerHTML = `<span class="text-amber-300">No booking record found for "${q}".</span>`;
+        return;
+      }
+      out.innerHTML = `
+        <div class="p-3 rounded-xl bg-slate-950 border border-slate-800">
+          <span class="font-bold">Stall #${match.stall_number}</span> —
+          <span class="${match.status === "BOOKED" ? "text-red-400 font-semibold" : "text-emerald-400 font-semibold"}">${match.status}</span>
+          ${match.applicant_name ? ` • Applicant: ${match.applicant_name}` : ""}
+          ${match.payment_id ? ` • Payment: ${match.payment_id} (₹${match.amount_paid || TOTAL_PAYABLE_INR})` : ""}
+        </div>
+      `;
+    }
+
+    function switchView(view) {
+      const userSec = document.getElementById("user-section");
+      const adminSec = document.getElementById("admin-section");
+      const btnUser = document.getElementById("btn-user-view");
+      const btnAdmin = document.getElementById("btn-admin-view");
+
+      if (view === "admin") {
+        userSec.classList.add("hidden");
+        adminSec.classList.remove("hidden");
+        btnAdmin.className = "px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-semibold";
+        btnUser.className = "px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium border border-slate-700";
+      } else {
+        adminSec.classList.add("hidden");
+        userSec.classList.remove("hidden");
+        btnUser.className = "px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-semibold";
+        btnAdmin.className = "px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium border border-slate-700";
+      }
+    }
+
+    function loginAdmin() {
+      const code = document.getElementById("admin-passcode").value.trim();
+      const errEl = document.getElementById("admin-login-error");
+      if (code === ADMIN_PASSCODE) {
+        errEl.textContent = "";
+        document.getElementById("admin-login-card").classList.add("hidden");
+        document.getElementById("admin-dashboard-card").classList.remove("hidden");
+        renderAdminTable();
+      } else {
+        errEl.textContent = "Invalid admin passcode.";
+      }
+    }
+
+    function logoutAdmin() {
+      document.getElementById("admin-dashboard-card").classList.add("hidden");
+      document.getElementById("admin-login-card").classList.remove("hidden");
+      document.getElementById("admin-passcode").value = "";
+    }
+
+    function docLinkHtml(label, url) {
+      if (!url) return `<span class="text-slate-500">${label}: N/A</span>`;
+      if (url.startsWith("http")) {
+        return `<a href="${url}" target="_blank" rel="noopener" class="text-amber-400 underline mr-2">${label}</a>`;
+      }
+      return `<span class="text-slate-300 mr-2" title="${url}">${label} (Saved)</span>`;
+    }
+
+    async function adminSetStall(stallNo, action) {
+      let patch = {};
+      if (action === "APPROVE") {
+        patch = { status: "BOOKED", payment_status: "APPROVED" };
+      } else if (action === "REJECT" || action === "RESET") {
+        patch = {
+          status: "AVAILABLE",
+          applicant_name: "",
+          address: "",
+          phone: "",
+          applicant_email: "",
+          aadhaar_url: "",
+          fssai_url: "",
+          ssi_url: "",
+          payment_id: "",
+          payment_status: action === "REJECT" ? "REJECTED" : "RESET",
+          amount_paid: 0
+        };
+      }
+
+      if (supabaseClient) {
+        await supabaseClient.from(STALLS_TABLE).update(patch).eq("stall_number", stallNo);
+      }
+
+      stallsState = stallsState.map(s =>
+        Number(s.stall_number) === Number(stallNo) ? { ...s, ...patch } : s
+      );
+      saveLocalStalls();
+      renderAll();
+    }
+
+    function renderAdminTable() {
+      const tbody = document.getElementById("admin-table-body");
+      if (!tbody) return;
+      tbody.innerHTML = "";
+
+      stallsState.forEach(s => {
+        const tr = document.createElement("tr");
+        tr.className = "hover:bg-slate-800/40";
+        tr.innerHTML = `
+          <td class="py-2.5 px-2 font-semibold">#${s.stall_number}</td>
+          <td class="py-2.5 px-2">
+            <span class="px-2 py-0.5 rounded-full text-xs ${s.status === "BOOKED" ? "bg-red-500/20 text-red-300" : "bg-emerald-500/20 text-emerald-300"}">
+              ${s.status}
+            </span>
+          </td>
+          <td class="py-2.5 px-2">
+            <div>${s.applicant_name || "-"}</div>
+            <div class="text-xs text-slate-400">${s.phone || ""} ${s.address ? "• " + s.address : ""}</div>
+          </td>
+          <td class="py-2.5 px-2">
+            ${docLinkHtml("Aadhaar", s.aadhaar_url)}
+            ${docLinkHtml("FSSAI", s.fssai_url)}
+            ${docLinkHtml("SSI", s.ssi_url)}
+          </td>
+          <td class="py-2.5 px-2 text-xs">
+            <div>${s.payment_status || "-"}</div>
+            <div class="text-slate-400">${s.payment_id || ""}</div>
+          </td>
+          <td class="py-2.5 px-2 space-x-1 whitespace-nowrap">
+            <button onclick="adminSetStall(${s.stall_number}, 'APPROVE')" class="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-medium">Approve</button>
+            <button onclick="adminSetStall(${s.stall_number}, 'REJECT')" class="px-2 py-1 rounded bg-rose-600 hover:bg-rose-500 text-xs font-medium">Reject</button>
+            <button onclick="adminSetStall(${s.stall_number}, 'RESET')" class="px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 text-xs font-medium">Reset</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function openConfigModal() {
+      document.getElementById("cfg-sb-url").value = appConfig.supabaseUrl || "";
+      document.getElementById("cfg-sb-key").value = appConfig.supabaseKey || "";
+      document.getElementById("cfg-rzp-key").value = appConfig.razorpayKey || "";
+      document.getElementById("config-modal").classList.remove("hidden");
+      document.getElementById("config-modal").classList.add("flex");
+    }
+
+    function closeConfigModal() {
+      document.getElementById("config-modal").classList.add("hidden");
+      document.getElementById("config-modal").classList.remove("flex");
+    }
+
+    function saveConfig() {
+      appConfig = {
+        supabaseUrl: document.getElementById("cfg-sb-url").value.trim(),
+        supabaseKey: document.getElementById("cfg-sb-key").value.trim(),
+        razorpayKey: document.getElementById("cfg-rzp-key").value.trim()
+      };
+      localStorage.setItem("nn_chatori_cfg", JSON.stringify(appConfig));
+      closeConfigModal();
+      initSupabase();
+      loadStalls();
+    }
+
+    if (window.location.pathname.endsWith("/admin")) {
+      switchView("admin");
+    }
+
+    initSupabase();
+    loadStalls();
+  </script>
+</body>
+</html>
